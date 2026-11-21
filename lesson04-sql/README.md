@@ -71,7 +71,7 @@ cur.execute("SELECT name FROM students WHERE score > 90")
 #### 方式一：Docker Compose
 
 配套文件 `docker-compose.yml`：
-
+  
 ```yaml
 services:
   db:
@@ -211,18 +211,18 @@ course=# \conninfo        -- 元命令：查看当前连接信息
 
 PostgreSQL 的类型非常多，入门阶段掌握下面这些就够覆盖 90% 场景。挑类型的顺序是：**先想清楚这列要存什么语义，再决定用哪个类型**
 
-| 类别     | 类型                                                     | 说明                  | 使用建议                              |
-| -------- | -------------------------------------------------------- | --------------------- | ------------------------------------- |
-| 整数     | `SMALLINT` / `INTEGER` / `BIGINT`                        | 2 / 4 / 8 字节        | 主键用`BIGINT` 更保险                 |
-| 自增     | `SERIAL` / `BIGSERIAL`<br>`GENERATED ALWAYS AS IDENTITY` | 自动生成递增整数      | 新项目推荐`IDENTITY` 标准写法         |
-| 精确小数 | `NUMERIC(p, s)`                                          | 定点数，不丢精度      | 用于统计金额、分数                    |
-| 浮点     | `REAL` / `DOUBLE PRECISION`                              | 有精度误差            | 只用于科学计算                        |
-| 文本     | `VARCHAR(n)` / `CHAR(n)` / `TEXT`                        | 变长 / 定长 / 不限长  | 中文长度按**字符**算；不限长用 `TEXT` |
-| 布尔     | `BOOLEAN`                                                | `true` / `false`      | —                                    |
-| 日期时间 | `DATE` / `TIME` / `TIMESTAMP` / `TIMESTAMPTZ`            | —                    | **存时刻用 `TIMESTAMPTZ`**            |
-| 结构化   | `JSONB`                                                  | 二进制 JSON，支持索引 | 存可变结构、接口原始报文              |
-| 唯一标识 | `UUID`                                                   | 全局唯一 ID           | 分布式/对外暴露的 ID                  |
-| 数组     | `INTEGER[]` / `TEXT[]`                                   | 原生数组              | 简单标签可用，复杂关联仍建议拆表      |
+| 类别   | 类型                                                        | 说明               | 使用建议                     |
+| ---- | --------------------------------------------------------- | ---------------- | ------------------------ |
+| 整数   | `SMALLINT` / `INTEGER` / `BIGINT`                         | 2 / 4 / 8 字节     | 主键用`BIGINT` 更保险          |
+| 自增   | `SERIAL` / `BIGSERIAL`/<br>`GENERATED ALWAYS AS IDENTITY` | 自动生成递增整数         | 新项目推荐`IDENTITY` 标准写法     |
+| 精确小数 | `NUMERIC(p, s)`                                           | 定点数，不丢精度         | 用于统计金额、分数                |
+| 浮点   | `REAL` / `DOUBLE PRECISION`                               | 有精度误差            | 只用于科学计算                  |
+| 文本   | `VARCHAR(n)` / `CHAR(n)` / `TEXT`                         | 变长 / 定长 / 不限长    | 中文长度按**字符**算；不限长用 `TEXT` |
+| 布尔   | `BOOLEAN`                                                 | `true` / `false` | —                        |
+| 日期时间 | `DATE` / `TIME` / `TIMESTAMP` / `TIMESTAMPTZ`             | —                | **存时刻用 `TIMESTAMPTZ`**   |
+| 结构化  | `JSONB`                                                   | 二进制 JSON，支持索引    | 存可变结构、接口原始报文             |
+| 唯一标识 | `UUID`                                                    | 全局唯一 ID          | 分布式/对外暴露的 ID             |
+| 数组   | `INTEGER[]` / `TEXT[]`                                    | 原生数组             | 简单标签可用，复杂关联仍建议拆表         |
 
 > **Q：为什么金额和分数不能用 `DOUBLE PRECISION`？**
 > A：浮点是二进制近似。比如`SELECT 0.1::float8 + 0.2::float8 = 0.3;`的结果是 `false`。`NUMERIC` 是十进制定点数，`0.1 + 0.2 = 0.3` 严格成立
@@ -292,11 +292,14 @@ class_id INTEGER REFERENCES classes (id) ON DELETE SET DEFAULT
 完整脚本见 `sql/schema.sql`，核心片段：
 
 ```sql
+-- 评级的domain
+CREATE DOMAIN grade_scope AS SMALLINT 
+CHECK (VALUE BETWEEN 1 AND 4)
 -- 班级
 CREATE TABLE classes (
     id         SERIAL PRIMARY KEY,
     name       VARCHAR(50) NOT NULL UNIQUE,
-    grade      SMALLINT    NOT NULL CHECK (grade BETWEEN 1 AND 4),
+    grade      grade_scope NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -337,6 +340,8 @@ CREATE INDEX idx_scores_course  ON scores (course_id);
 CREATE INDEX idx_students_class ON students (class_id);
 ```
 
+其实我们在关系型数据库建表时一般会遵循到第三范式（3NF）或者BC范式（BCNF）以保证**消除数据冗余及其引发的各种"异常"**，让数据库在增删改时保持一致性
+具体介绍可以看看[【DataBase】数据库三范式 -CSDN博客](https://blog.csdn.net/m0_64210833/article/details/124579184?ops_request_misc=elastic_search_misc&request_id=13ce1d87d4c2dd833aa0abf03eea91ed&biz_id=0&utm_medium=distribute.pc_search_result.none-task-blog-2~all~ElasticSearch~search_v2-6-124579184-null-null.142^v102^pc_search_result_base1&utm_term=%E6%95%B0%E6%8D%AE%E5%BA%93%E8%8C%83%E5%BC%8F&spm=1018.2226.3001.4187)
 ### 修改表结构：ALTER TABLE
 
 ```sql
@@ -357,6 +362,9 @@ pgsql中的原生索引有六种（btree, hash, gist, spgist, gin, brin），
 下面只以pg中最常用也是默认使用的B-Tree索引为例，剩下的可以自行学习
 
 ```sql
+-- 基础语法
+CREATE INDEX index_name ON table_name USING btree (expression);
+
 CREATE INDEX idx_students_name ON students (name);          -- 普通索引
 CREATE UNIQUE INDEX uq_students_email ON students (email);  -- 唯一索引
 CREATE INDEX idx_scores_score ON scores (score DESC);       -- 支持降序
@@ -935,13 +943,15 @@ ORDER BY c.name, 排名;
 
 通过窗口函数能写出非常干净的统计报表，可以多敲几遍
 
+学习资料：[SQL窗口函数详解：分析、排名与取值-CSDN博客](https://blog.csdn.net/liangmengbk/article/details/124253806?ops_request_misc=elastic_search_misc&request_id=4eaecf427694c1c3012d6ba0113d00e2&biz_id=0&utm_medium=distribute.pc_search_result.none-task-blog-2~all~ElasticSearch~search_v2-2-124253806-null-null.142^v102^pc_search_result_base1&utm_term=%E7%AA%97%E5%8F%A3%E5%87%BD%E6%95%B0&spm=1018.2226.3001.4187)
+
 ---
 
 ### 集合运算与视图
 
 ```sql
 SELECT name FROM students WHERE gender = 'F'
-UNION                  -- 去重合并
+UNION                  -- 去重合并，会隐式排序  
 SELECT '占位名字';
 
 SELECT name FROM students WHERE gender = 'F'
@@ -1011,7 +1021,7 @@ ORDER BY student_no;
 
 这里的WITH查询其实就是**CTE（公共表表达式）**，这是一种让查询结构更清晰的语法。如上面用WITH ... AS语句将括号里面查询的结果放到了名为ranked_scores的临时结果集里，让**紧接着的sql语句**可以使用这个临时结果集进行查询（pgsql中也允许执行INSERT、UPDATE、DELETE操作），这样可以使你写的sql更容易阅读、调试和修改。并且，CTE也支持递归查询来处理树形、层级结构
 
-WITH后面也可以一次性定义多个CTE，用`，`分隔开
+当然WITH后面也可以一次性定义多个CTE，用`，`分隔开
 
 ---
 
@@ -1584,6 +1594,8 @@ with engine.connect() as conn:
 
 **Level 2**：
 • 试着在前面实现的学生管理系统中加入psql并实现对应操作
+
+完成后可以提交到邮箱: KGQGJlqs@outlook.com，附上名字+学号
 
 ---
 
